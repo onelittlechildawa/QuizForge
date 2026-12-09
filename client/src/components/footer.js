@@ -29,7 +29,7 @@ export function renderFooter() {
       </div>
       <div class="footer-bottom">
         <span>© ${new Date().getFullYear()} QuizForge 测趣工坊 · 所有测评均为娱乐与自我表达参考</span>
-        <span>由 Gemini 4 + Cloudflare Edge 强力驱动</span>
+        <span>由 DeepSeek + Cloudflare Edge 强力驱动</span>
       </div>
     </footer>
   `;
