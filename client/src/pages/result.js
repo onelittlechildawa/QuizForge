@@ -52,10 +52,9 @@ function computeCompatibility(resultA, resultB) {
   for (const dimA of dimsA) {
     const dimB = byIdB.get(dimA.id);
     if (!dimB) continue;
-    // Signed position on [-100, +100]
-    const posA = dimA.selectedCode === dimA.positiveCode ? dimA.selectedPercentage : -dimA.selectedPercentage;
-    const posB = dimB.selectedCode === dimB.positiveCode ? dimB.selectedPercentage : -dimB.selectedPercentage;
-    const similarity = Math.max(0, Math.round(100 - (Math.abs(posA - posB) / 2)));
+    const normA = Number(dimA.raw || 0) / Number(dimA.max || 1);
+    const normB = Number(dimB.raw || 0) / Number(dimB.max || 1);
+    const similarity = Math.max(0, Math.min(100, Math.round((1 - (Math.abs(normA - normB) / 2)) * 100)));
     const sameSide = dimA.selectedCode === dimB.selectedCode;
     sumSimilarity += similarity;
     details.push({
@@ -64,7 +63,7 @@ function computeCompatibility(resultA, resultB) {
       sameSide,
       labelA: `${dimA.selectedLabel} ${dimA.selectedPercentage}%`,
       labelB: `${dimB.selectedLabel} ${dimB.selectedPercentage}%`,
-      tag: similarity >= 80 ? '高度同频' : sameSide ? '志同道合' : '奇妙互补'
+      tag: sameSide ? (similarity >= 80 ? '高度同频' : '志同道合') : '奇妙互补'
     });
   }
 
