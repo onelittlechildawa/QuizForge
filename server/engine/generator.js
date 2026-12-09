@@ -388,6 +388,8 @@ export async function generateQuiz(topic, onProgress = () => {}) {
     title: cleanText(plan.title, `${topic}测评`),
     topic,
     intro: cleanText(plan.intro, '用 12 道题看看你更接近哪一种类型。'),
+    category: cleanText(plan.category, ''),
+    tags: Array.isArray(plan.tags) ? plan.tags.map((item) => cleanText(item)).filter(Boolean).slice(0, 5) : [],
     dimensions,
     questions,
     results: normalizeResults(results),

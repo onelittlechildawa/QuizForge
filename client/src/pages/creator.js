@@ -1,7 +1,13 @@
 import { api } from '../api.js';
 import { refreshIcons } from '../icons.js';
+import { openShareModal } from '../components/share-modal.js';
+import { openProfileModal } from '../components/profile-modal.js';
 import { buildShareUrl, copyText } from '../utils/share.js';
-import { escapeHtml, renderError } from '../utils/dom.js';
+import { getProfile, recordCreatedQuiz } from '../utils/profile.js';
+import { QUIZ_CATEGORIES, escapeHtml, renderError } from '../utils/dom.js';
+import { showToast } from '../utils/toast.js';
+
+const CREATOR_CATEGORIES = QUIZ_CATEGORIES.filter((c) => c !== '全部');
 
 function renderDimensions(dimensions) {
   return `
@@ -29,7 +35,7 @@ const generationSteps = [
   { key: 'results-2', icon: 'sparkles', title: '结果解析 2' },
   { key: 'results-3', icon: 'sparkles', title: '结果解析 3' },
   { key: 'results-4', icon: 'sparkles', title: '结果解析 4' },
-  { key: 'saving', icon: 'database', title: '保存问卷' }
+  { key: 'saving', icon: 'database', title: '发布到社区' }
 ];
 
 function resolveStepKey(step = '') {
@@ -123,7 +129,7 @@ function renderGenerationInsights(preview = createGenerationPreview()) {
   return `
     <div class="generation-insights">
       <div class="generation-insight-head">
-        <strong>生成预览</strong>
+        <strong>实时生成预览</strong>
         <span>${completed}/${total} 批 · ${questionCount}/12 题 · ${resultCount}/16 结果</span>
       </div>
       ${dimensions.length ? `
@@ -302,20 +308,53 @@ function renderPreview(quiz, saved = true) {
   return `
     <form class="success-panel" id="editQuizForm">
       <div class="editor-topline">
-        <span class="status-pill status-ready"><i data-lucide="check-circle-2"></i> 已生成，可编辑</span>
+        <span class="status-pill status-ready"><i data-lucide="check-circle-2"></i> 已发布到社区，可继续微调</span>
         <span class="save-state" id="saveState">${saved ? '已保存' : '有未保存修改'}</span>
       </div>
+
+      <div class="publish-cta-banner">
+        <div>
+          <strong>🎉 你的测评已上线社区广场！</strong>
+          <p class="muted">立即生成专属海报或一键转发到微信、小红书、微博和 QQ 群邀请好友开测。</p>
+        </div>
+        <div class="action-row" style="margin-top: 0;">
+          <button type="button" class="button button-primary" id="openCreatorShareHub">
+            <i data-lucide="share-2"></i>
+            <span>一键多渠道分享 & 海报</span>
+          </button>
+          <a class="button button-secondary" href="#/quiz/${encodeURIComponent(quiz.id)}">
+            <i data-lucide="play"></i>
+            <span>进入测评页</span>
+          </a>
+        </div>
+      </div>
+
       <label for="editTitle">标题</label>
       <input id="editTitle" maxlength="64" value="${escapeHtml(quiz.title)}" />
       <label for="editIntro">简介</label>
       <textarea id="editIntro" maxlength="120" rows="2">${escapeHtml(quiz.intro)}</textarea>
+
+      <div class="editor-meta-grid">
+        <div>
+          <label for="editCategory">社区分类</label>
+          <select id="editCategory" class="select-input">
+            ${CREATOR_CATEGORIES.map((cat) => `<option value="${escapeHtml(cat)}" ${quiz.category === cat ? 'selected' : ''}>${escapeHtml(cat)}</option>`).join('')}
+          </select>
+        </div>
+        <div>
+          <label for="editTags">话题标签（逗号分隔）</label>
+          <input id="editTags" maxlength="60" value="${escapeHtml((quiz.tags || []).join(', '))}" placeholder="例如：咖啡, MBTI, 生活方式" />
+        </div>
+      </div>
+
       ${renderDimensions(quiz.dimensions)}
       <div class="panel-head editor-section-head">
         <h2>题目编辑</h2>
         <span>12 题 · 每题 5 档选择</span>
       </div>
       ${renderQuestionEditor(quiz)}
-      <div class="share-strip">
+
+      <div class="share-strip" style="margin-top: 18px;">
         <code>${escapeHtml(shareUrl)}</code>
         <button class="icon-button" id="copyQuizLink" type="button" title="复制链接">
           <i data-lucide="copy"></i>
@@ -326,13 +365,13 @@ function renderPreview(quiz, saved = true) {
           <i data-lucide="save"></i>
           <span>保存修改</span>
         </button>
-        <a class="button button-primary" href="#/quiz/${encodeURIComponent(quiz.id)}">
+        <a class="button button-primary" href="#/quiz/${encodeURIComponent(quiz.id)}?start=1">
           <i data-lucide="play"></i>
-          <span>发布并试答</span>
+          <span>立即亲自试答</span>
         </a>
         <a class="button button-secondary" href="#/">
           <i data-lucide="home"></i>
-          <span>回首页</span>
+          <span>逛逛广场</span>
         </a>
       </div>
     </form>
@@ -342,27 +381,54 @@ function renderPreview(quiz, saved = true) {
 export const creatorPage = {
   async render(context) {
     const topic = context.query.get('topic') || '';
+    const profile = getProfile();
 
     return `
       <section class="workspace-layout">
         <div class="side-note">
-          <span class="eyebrow"><i data-lucide="wand-sparkles"></i> AI 生成</span>
+          <span class="eyebrow"><i data-lucide="wand-sparkles"></i> 创作者工坊</span>
           <h1>创建一份新测评</h1>
-          <p>模型由后端环境变量控制。生成失败时会直接提示错误，方便你确认 API Key 或网络状态。</p>
+          <p>只需输入一个主题，AI 将自动构建 4 维人格框架、12 道情景题与 16 型深度解析，并即时发布到测趣工坊社区。</p>
+
+          <div class="creator-identity-card">
+            <span class="creator-id-avatar" id="creatorAvatarPreview">${escapeHtml(profile.avatar)}</span>
+            <div class="creator-id-copy">
+              <small>将以以下创作者身份发布</small>
+              <strong id="creatorNamePreview">${escapeHtml(profile.name)}</strong>
+            </div>
+            <button type="button" class="button button-small button-secondary" id="editCreatorProfileBtn">修改</button>
+          </div>
+
           <div class="info-list">
-            <span><i data-lucide="database"></i> 数据库持久化</span>
-            <span><i data-lucide="link"></i> 短链接分享</span>
-            <span><i data-lucide="bar-chart-3"></i> 类人格维度评分</span>
+            <span><i data-lucide="database"></i> 永久托管 · 自动登上社区广场</span>
+            <span><i data-lucide="swords"></i> 内置好友默契度双人 PK</span>
+            <span><i data-lucide="share-2"></i> 一键 8 渠道分享与高清海报</span>
           </div>
         </div>
 
         <div class="creator-stack">
           <form class="form-panel" id="creatorForm">
-            <label for="creatorTopic">主题</label>
-            <textarea id="creatorTopic" name="topic" maxlength="48" rows="3" placeholder="例如：你是哪种咖啡">${escapeHtml(topic)}</textarea>
-            <button class="button button-primary button-wide" type="submit" id="generateButton">
+            <label for="creatorTopic">测评主题</label>
+            <textarea id="creatorTopic" name="topic" maxlength="48" rows="3" placeholder="例如：你是哪种咖啡 / 你在霍格沃茨是哪位巫师">${escapeHtml(topic)}</textarea>
+
+            <div class="creator-options-block">
+              <label>社区分类（可选，默认 AI 自动识别）</label>
+              <div class="poster-option-row" id="creatorCategoryPills">
+                <button type="button" class="pill-choice is-active" data-creator-cat="">自动识别</button>
+                ${CREATOR_CATEGORIES.map((cat) => `
+                  <button type="button" class="pill-choice" data-creator-cat="${escapeHtml(cat)}">${escapeHtml(cat)}</button>
+                `).join('')}
+              </div>
+            </div>
+
+            <div class="creator-options-block">
+              <label for="creatorTags">自定义标签（选填，逗号或空格分隔）</label>
+              <input id="creatorTags" type="text" maxlength="60" placeholder="例如：咖啡人格, 性格测试, 摸鱼必备" />
+            </div>
+
+            <button class="button button-primary button-wide" type="submit" id="generateButton" style="margin-top: 18px;">
               <i data-lucide="sparkles"></i>
-              <span>生成测评</span>
+              <span>AI 生成并发布到社区</span>
             </button>
           </form>
           <section id="creatorStatus" class="status-area"></section>
@@ -374,16 +440,38 @@ export const creatorPage = {
   async mount(context) {
     const form = document.querySelector('#creatorForm');
     const input = document.querySelector('#creatorTopic');
+    const tagsInput = document.querySelector('#creatorTags');
     const button = document.querySelector('#generateButton');
     const status = document.querySelector('#creatorStatus');
+    let selectedCategory = '';
     let latestQuiz = null;
     let generationAbortController = null;
     let generationPreview = createGenerationPreview();
+
+    document.querySelector('#editCreatorProfileBtn')?.addEventListener('click', () => {
+      openProfileModal((saved) => {
+        const av = document.querySelector('#creatorAvatarPreview');
+        const nm = document.querySelector('#creatorNamePreview');
+        if (av) av.textContent = saved.avatar;
+        if (nm) nm.textContent = saved.name;
+      });
+    });
+
+    document.querySelectorAll('[data-creator-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectedCategory = btn.dataset.creatorCat;
+        document.querySelectorAll('[data-creator-cat]').forEach((el) => {
+          el.classList.toggle('is-active', el === btn);
+        });
+      });
+    });
 
     function collectEditedQuiz() {
       return {
         title: document.querySelector('#editTitle').value.trim(),
         intro: document.querySelector('#editIntro').value.trim(),
+        category: document.querySelector('#editCategory')?.value || latestQuiz.category,
+        tags: document.querySelector('#editTags')?.value || '',
         questions: latestQuiz.questions.map((question) => ({
           id: question.id,
           text: document.querySelector(`[data-question-text="${question.id}"]`).value.trim(),
@@ -414,6 +502,7 @@ export const creatorPage = {
           latestQuiz = quiz;
           status.innerHTML = renderPreview(quiz, true);
           bindEditor();
+          showToast('修改已保存！', { tone: 'success' });
         } catch (error) {
           status.insertAdjacentHTML('afterbegin', renderError(error.message));
         } finally {
@@ -421,10 +510,22 @@ export const creatorPage = {
         }
       });
 
-      document.querySelector('#copyQuizLink').addEventListener('click', async () => {
+      document.querySelector('#copyQuizLink')?.addEventListener('click', async () => {
         await copyText(buildShareUrl(`/quiz/${latestQuiz.id}`));
-        document.querySelector('#copyQuizLink').classList.add('is-done');
-        setTimeout(() => document.querySelector('#copyQuizLink')?.classList.remove('is-done'), 1200);
+        showToast('测评链接已复制！', { tone: 'success' });
+      });
+
+      document.querySelector('#openCreatorShareHub')?.addEventListener('click', () => {
+        openShareModal({
+          kind: 'quiz',
+          quizId: latestQuiz.id,
+          title: latestQuiz.title,
+          subtitle: latestQuiz.intro,
+          category: latestQuiz.category,
+          tags: latestQuiz.tags || [],
+          dimensions: latestQuiz.dimensions || [],
+          url: buildShareUrl(`/quiz/${latestQuiz.id}`)
+        });
       });
     }
 
@@ -449,7 +550,11 @@ export const creatorPage = {
 
       try {
         const response = await api.createQuizJob(topic, {
-          signal: generationAbortController.signal
+          signal: generationAbortController.signal,
+          meta: {
+            category: selectedCategory,
+            tags: tagsInput?.value || ''
+          }
         });
         let completed = false;
         let failedMessage = '';
@@ -465,9 +570,11 @@ export const creatorPage = {
           if (event === 'done') {
             completed = true;
             latestQuiz = payload.quiz;
+            recordCreatedQuiz(payload.quiz.id);
             status.innerHTML = renderPreview(payload.quiz);
             bindEditor();
             refreshIcons();
+            showToast('测评已生成并发布到社区！', { tone: 'success' });
             return;
           }
 

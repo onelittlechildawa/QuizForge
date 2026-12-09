@@ -109,6 +109,8 @@ export function buildPlanPrompt(topic) {
   "title": "问卷标题",
   "topic": "原始主题",
   "intro": "一句轻松的问卷介绍，30 字以内",
+  "category": "从 二次元 / 游戏电竞 / 影视文学 / 生活方式 / 职场学习 / 性格趣味 中选 1 个最贴合的分类",
+  "tags": ["标签1", "标签2", "标签3"],
   "dimensions": [
     {
       "id": "d1",

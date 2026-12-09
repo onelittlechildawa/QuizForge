@@ -6,6 +6,7 @@ import express from 'express';
 import cors from 'cors';
 import { quizzesRouter } from './routes/quizzes.js';
 import { resultsRouter } from './routes/results.js';
+import { communityRouter } from './routes/community.js';
 import { AppError } from './errors.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -24,6 +25,7 @@ app.get('/api/health', (req, res) => {
   res.json({ ok: true });
 });
 
+app.use('/api/community', communityRouter);
 app.use('/api/quizzes', quizzesRouter);
 app.use('/api', resultsRouter);
 
