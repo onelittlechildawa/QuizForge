@@ -46,7 +46,7 @@ export const homePage = {
         <div class="home-copy">
           <span class="eyebrow"><i data-lucide="sparkles"></i> 结构化娱乐测评</span>
           <h1>把一个灵感变成可以分享的趣味测评</h1>
-          <p class="lead">输入主题，让 DeepSeek 生成 12 道题、4 个类人格维度和完整结果报告。</p>
+          <p class="lead">输入主题，让 AI 生成 12 道题、4 个类人格维度和完整结果报告。</p>
         </div>
 
         <form class="create-panel" id="homeCreateForm">

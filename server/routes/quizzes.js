@@ -74,7 +74,7 @@ async function streamGenerationJob(topic, res, jobId) {
   sendProgress(res, jobId, {
     step: 'connect',
     progress: 5,
-    message: '已连接 DeepSeek',
+    message: '已连接 AI 模型',
     detail: '后端已接收主题，准备分块生成。'
   });
 

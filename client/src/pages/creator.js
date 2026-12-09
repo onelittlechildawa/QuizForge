@@ -17,7 +17,7 @@ function renderDimensions(dimensions) {
 }
 
 const generationSteps = [
-  { key: 'connect', icon: 'plug', title: '连接 DeepSeek' },
+  { key: 'connect', icon: 'plug', title: '连接 AI 模型' },
   { key: 'plan', icon: 'scan-search', title: '生成设定' },
   { key: 'dimensions', icon: 'git-branch', title: '确定维度' },
   { key: 'parallel', icon: 'blocks', title: '并行批处理' },
@@ -346,7 +346,7 @@ export const creatorPage = {
     return `
       <section class="workspace-layout">
         <div class="side-note">
-          <span class="eyebrow"><i data-lucide="wand-sparkles"></i> DeepSeek 生成</span>
+          <span class="eyebrow"><i data-lucide="wand-sparkles"></i> AI 生成</span>
           <h1>创建一份新测评</h1>
           <p>模型由后端环境变量控制。生成失败时会直接提示错误，方便你确认 API Key 或网络状态。</p>
           <div class="info-list">

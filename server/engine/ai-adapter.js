@@ -3,39 +3,84 @@ import { logApiError } from '../logger.js';
 
 const DEFAULT_BASE_URL = 'https://api.deepseek.com';
 const DEFAULT_MODEL = 'deepseek-v4-flash';
-const REQUEST_TIMEOUT_MS = 60000;
+const DEFAULT_TIMEOUT_MS = 90000;
+const MAX_TIMEOUT_MS = 180000;
 const DEFAULT_MAX_RETRIES = 2;
 
+function getEnv(primary, fallback) {
+  return process.env[primary] || process.env[fallback];
+}
+
 function resolveEndpoint() {
-  if (process.env.DEEPSEEK_ENDPOINT) {
-    return process.env.DEEPSEEK_ENDPOINT;
+  const explicitEndpoint = getEnv('AI_ENDPOINT', 'DEEPSEEK_ENDPOINT');
+  if (explicitEndpoint) {
+    return explicitEndpoint;
   }
 
-  const baseUrl = process.env.DEEPSEEK_BASE_URL || DEFAULT_BASE_URL;
+  const baseUrl = getEnv('AI_BASE_URL', 'DEEPSEEK_BASE_URL') || DEFAULT_BASE_URL;
   return `${baseUrl.replace(/\/+$/, '')}/chat/completions`;
 }
 
+function isGeminiModel(model) {
+  return /gemini/i.test(model);
+}
+
 function shouldDisableThinking(model) {
-  if (process.env.DEEPSEEK_DISABLE_THINKING) {
-    return process.env.DEEPSEEK_DISABLE_THINKING === 'true';
+  if (isGeminiModel(model)) {
+    return false;
+  }
+  const configured = getEnv('AI_DISABLE_THINKING', 'DEEPSEEK_DISABLE_THINKING');
+  if (configured) {
+    return configured === 'true';
   }
   return model.includes('v4-pro') || model.includes('reasoner');
 }
 
-function resolveTimeoutMs() {
-  const configured = Number(process.env.DEEPSEEK_TIMEOUT_MS || REQUEST_TIMEOUT_MS);
-  if (!Number.isFinite(configured) || configured <= 0) {
-    return REQUEST_TIMEOUT_MS;
+function resolveReasoningEffort(model) {
+  const configured = getEnv('AI_REASONING_EFFORT', 'DEEPSEEK_REASONING_EFFORT');
+  if (configured) {
+    return configured === 'default' || configured === 'auto' ? null : configured;
   }
-  return Math.min(configured, REQUEST_TIMEOUT_MS);
+  if (isGeminiModel(model)) {
+    return 'low';
+  }
+  return null;
+}
+
+function resolveTimeoutMs() {
+  const configured = Number(getEnv('AI_TIMEOUT_MS', 'DEEPSEEK_TIMEOUT_MS') || DEFAULT_TIMEOUT_MS);
+  if (!Number.isFinite(configured) || configured <= 0) {
+    return DEFAULT_TIMEOUT_MS;
+  }
+  return Math.min(configured, MAX_TIMEOUT_MS);
 }
 
 function resolveMaxRetries() {
-  const configured = Number(process.env.DEEPSEEK_MAX_RETRIES);
+  const configured = Number(getEnv('AI_MAX_RETRIES', 'DEEPSEEK_MAX_RETRIES'));
   if (!Number.isFinite(configured) || configured < 0) {
     return DEFAULT_MAX_RETRIES;
   }
   return Math.min(Math.floor(configured), 5);
+}
+
+function buildRequestHeaders(endpoint, apiKey) {
+  const headers = {
+    'Content-Type': 'application/json',
+    Accept: '*/*',
+    'User-Agent': 'node-fetch'
+  };
+
+  const isCloudflareGateway = endpoint.includes('gateway.ai.cloudflare.com');
+  if (isCloudflareGateway && apiKey.startsWith('cfut_')) {
+    headers['cf-aig-authorization'] = `Bearer ${apiKey}`;
+  } else {
+    headers.Authorization = `Bearer ${apiKey}`;
+    if (isCloudflareGateway && process.env.CF_AIG_TOKEN) {
+      headers['cf-aig-authorization'] = `Bearer ${process.env.CF_AIG_TOKEN}`;
+    }
+  }
+
+  return headers;
 }
 
 function retryDelayMs(attempt) {
@@ -179,26 +224,26 @@ function parseJsonContent(content) {
   } catch {
     const match = content.match(/\{[\s\S]*\}/);
     if (!match) {
-      throw new AppError(502, 'DeepSeek 返回内容不是有效 JSON，请重试。');
+      throw new AppError(502, 'AI 返回内容不是有效 JSON，请重试。');
     }
     try {
       return JSON.parse(match[0]);
     } catch {
-      throw new AppError(502, 'DeepSeek 返回 JSON 解析失败，请重试。');
+      throw new AppError(502, 'AI 返回 JSON 解析失败，请重试。');
     }
   }
 }
 
-export async function requestDeepSeekJson(prompt, { maxTokens = 2000, temperature = 0.8 } = {}) {
-  const apiKey = process.env.DEEPSEEK_API_KEY;
-  const model = process.env.DEEPSEEK_MODEL || DEFAULT_MODEL;
+export async function requestDeepSeekJson(prompt, { maxTokens = 4096, temperature = 0.8 } = {}) {
+  const apiKey = getEnv('AI_API_KEY', 'DEEPSEEK_API_KEY');
+  const model = getEnv('AI_MODEL', 'DEEPSEEK_MODEL') || DEFAULT_MODEL;
   const timeoutMs = resolveTimeoutMs();
   const maxRetries = resolveMaxRetries();
   const maxAttempts = maxRetries + 1;
   const endpoint = resolveEndpoint();
 
   if (!apiKey) {
-    throw new AppError(500, '缺少 DEEPSEEK_API_KEY，请在 .env 中配置 DeepSeek API Key 后重试。');
+    throw new AppError(500, '缺少 AI_API_KEY / DEEPSEEK_API_KEY，请在环境变量中配置 API Key 后重试。');
   }
 
   const requestBody = {
@@ -222,6 +267,13 @@ export async function requestDeepSeekJson(prompt, { maxTokens = 2000, temperatur
     requestBody.thinking = { type: 'disabled' };
   }
 
+  const reasoningEffort = resolveReasoningEffort(model);
+  if (reasoningEffort) {
+    requestBody.reasoning_effort = reasoningEffort;
+  }
+
+  const requestHeaders = buildRequestHeaders(endpoint, apiKey);
+
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -230,13 +282,7 @@ export async function requestDeepSeekJson(prompt, { maxTokens = 2000, temperatur
       const response = await fetch(endpoint, {
         method: 'POST',
         signal: controller.signal,
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-          // 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36 Edg/147.0.0.0',
-          'Accept': '*/*', 
-          'User-Agent': 'node-fetch'
-        },
+        headers: requestHeaders,
         body: JSON.stringify(requestBody)
       });
 
@@ -245,7 +291,7 @@ export async function requestDeepSeekJson(prompt, { maxTokens = 2000, temperatur
       try {
         payload = JSON.parse(rawBody);
       } catch {
-        const error = markRetryable(new AppError(502, 'DeepSeek API 响应不是有效 JSON，请重试。', {
+        const error = markRetryable(new AppError(502, 'AI API 响应不是有效 JSON，请重试。', {
           status: response.status,
           bodyStart: rawBody.slice(0, 240)
         }), true);
@@ -265,10 +311,11 @@ export async function requestDeepSeekJson(prompt, { maxTokens = 2000, temperatur
 
       if (!response.ok) {
         const retryable = isRetryableStatus(response.status);
-        const message = payload?.error?.message || `DeepSeek API 请求失败，状态码 ${response.status}`;
+        const errorDetail = Array.isArray(payload) ? payload[0]?.error : payload?.error;
+        const message = errorDetail?.message || payload?.message || `AI API 请求失败，状态码 ${response.status}`;
         const error = markRetryable(new AppError(502, message, {
           status: response.status,
-          error: payload?.error || null
+          error: errorDetail || null
         }), retryable);
         logApiError({
           stage: 'http-error',
@@ -279,7 +326,7 @@ export async function requestDeepSeekJson(prompt, { maxTokens = 2000, temperatur
           maxAttempts,
           willRetry: retryable && attempt < maxAttempts,
           message,
-          error: payload?.error || null,
+          error: errorDetail || null,
           bodyStart: rawBody.slice(0, 800)
         });
         throw error;
@@ -288,7 +335,7 @@ export async function requestDeepSeekJson(prompt, { maxTokens = 2000, temperatur
       const content = payload?.choices?.[0]?.message?.content;
       if (!content) {
         const choice = payload?.choices?.[0];
-        const error = markRetryable(new AppError(502, 'DeepSeek 没有返回问卷内容，请重试。', {
+        const error = markRetryable(new AppError(502, 'AI 没有返回问卷内容，请重试。', {
           finishReason: choice?.finish_reason || null,
           messageKeys: choice?.message ? Object.keys(choice.message) : [],
           usage: payload?.usage || null
@@ -337,7 +384,7 @@ export async function requestDeepSeekJson(prompt, { maxTokens = 2000, temperatur
     } catch (error) {
       let currentError = error;
       if (error.name === 'AbortError') {
-        currentError = markRetryable(new AppError(504, 'DeepSeek 生成超时，请稍后重试。', {
+        currentError = markRetryable(new AppError(504, 'AI 生成超时，请稍后重试。', {
           timeoutMs,
           attempt,
           maxAttempts
@@ -353,7 +400,7 @@ export async function requestDeepSeekJson(prompt, { maxTokens = 2000, temperatur
           timeoutMs
         });
       } else if (!(error instanceof AppError)) {
-        currentError = markRetryable(new AppError(502, 'DeepSeek API 网络请求失败，请稍后重试。', {
+        currentError = markRetryable(new AppError(502, 'AI API 网络请求失败，请稍后重试。', {
           name: error.name,
           message: error.message
         }), true);
@@ -381,16 +428,16 @@ export async function requestDeepSeekJson(prompt, { maxTokens = 2000, temperatur
 }
 
 export function generateQuizPlanWithDeepSeek(topic) {
-  return requestDeepSeekJson(buildPlanPrompt(topic), { maxTokens: 1800 });
+  return requestDeepSeekJson(buildPlanPrompt(topic), { maxTokens: 6144 });
 }
 
 export function generateQuestionsWithDeepSeek(topic, dimension) {
-  return requestDeepSeekJson(buildQuestionsPrompt(topic, dimension), { maxTokens: 2200 });
+  return requestDeepSeekJson(buildQuestionsPrompt(topic, dimension), { maxTokens: 6144 });
 }
 
 export function generateResultsWithDeepSeek(topic, dimensions, typeCodes, resultTone) {
   return requestDeepSeekJson(buildResultsPrompt(topic, dimensions, typeCodes, resultTone), {
-    maxTokens: 2600,
+    maxTokens: 8192,
     temperature: 0.82
   });
 }

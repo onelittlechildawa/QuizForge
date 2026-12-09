@@ -21,7 +21,7 @@ function cleanText(value, fallback = '') {
 
 function ensureArray(value, label) {
   if (!Array.isArray(value)) {
-    throw new AppError(502, `DeepSeek 返回的 ${label} 不是数组，请重试。`);
+    throw new AppError(502, `AI 返回的 ${label} 不是数组，请重试。`);
   }
   return value;
 }
@@ -29,7 +29,7 @@ function ensureArray(value, label) {
 function normalizeDimensions(dimensions) {
   const items = ensureArray(dimensions, 'dimensions');
   if (items.length !== 4) {
-    throw new AppError(502, 'DeepSeek 返回的维度数量不是 4 个，请重试。');
+    throw new AppError(502, 'AI 返回的维度数量不是 4 个，请重试。');
   }
 
   return items.map((dimension, index) => {
@@ -49,7 +49,7 @@ function normalizeDimensions(dimensions) {
 function normalizeQuestionList(questions, dimensions, { expectedCount, startIndex = 0, dimensionId = null, enforceAllDimensions = false } = {}) {
   const items = ensureArray(questions, 'questions');
   if (items.length !== expectedCount) {
-    throw new AppError(502, `DeepSeek 返回的题目数量不是 ${expectedCount} 道，请重试。`);
+    throw new AppError(502, `AI 返回的题目数量不是 ${expectedCount} 道，请重试。`);
   }
 
   const dimensionIds = new Set(dimensions.map((dimension) => dimension.id));
@@ -95,7 +95,7 @@ function normalizeQuestionList(questions, dimensions, { expectedCount, startInde
 
   const invalidDimension = Object.entries(counts).find(([, count]) => count !== 3);
   if (enforceAllDimensions && invalidDimension) {
-    throw new AppError(502, 'DeepSeek 返回的题目没有做到每个维度 3 道，请重试。');
+    throw new AppError(502, 'AI 返回的题目没有做到每个维度 3 道，请重试。');
   }
 
   return normalized;
@@ -137,7 +137,7 @@ function normalizeResults(results) {
 
   const missing = REQUIRED_TYPE_CODES.filter((typeCode) => !byCode.has(typeCode));
   if (missing.length > 0) {
-    throw new AppError(502, `DeepSeek 返回的结果类型缺少 ${missing.join('、')}，请重试。`);
+    throw new AppError(502, `AI 返回的结果类型缺少 ${missing.join('、')}，请重试。`);
   }
 
   return REQUIRED_TYPE_CODES.map((typeCode) => byCode.get(typeCode));
@@ -164,7 +164,7 @@ function normalizeResultBatch(results, expectedTypeCodes) {
 
   const missing = expectedTypeCodes.filter((typeCode) => !byCode.has(typeCode));
   if (missing.length > 0) {
-    throw new AppError(502, `DeepSeek 返回的结果解析缺少 ${missing.join('、')}，请重试。`);
+    throw new AppError(502, `AI 返回的结果解析缺少 ${missing.join('、')}，请重试。`);
   }
 
   return expectedTypeCodes.map((typeCode) => byCode.get(typeCode));
@@ -233,7 +233,7 @@ export async function generateQuiz(topic, onProgress = () => {}) {
     step: 'plan',
     progress: 12,
     message: '正在生成测评设定',
-    detail: 'DeepSeek 正在设计标题、简介和 4 个维度。'
+    detail: 'AI 正在设计标题、简介和 4 个维度。'
   });
   const generatedPlan = await generateQuizPlanWithDeepSeek(topic);
   const plan = generatedPlan.data;
