@@ -143,7 +143,7 @@ export const homePage = {
         <form class="create-panel hero-create-card" id="homeCreateForm">
           <div class="hero-card-head">
             <label for="homeTopic">✨ 发起一份新测评</label>
-            <span class="model-pill">Gemini 4 实时生成</span>
+            <span class="model-pill">DeepSeek 实时生成</span>
           </div>
           <div class="topic-row">
             <input
